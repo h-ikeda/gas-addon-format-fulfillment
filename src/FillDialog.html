@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top" />
+    <style>
+      body {
+        font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN',
+          Meiryo, sans-serif;
+        font-size: 13px;
+        margin: 12px;
+        color: #202124;
+      }
+      .field {
+        margin-bottom: 12px;
+      }
+      label {
+        display: block;
+        font-weight: bold;
+        margin-bottom: 2px;
+      }
+      .desc {
+        font-size: 11px;
+        color: #5f6368;
+        margin-bottom: 4px;
+      }
+      input[type='text'],
+      select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 5px 6px;
+        font-size: 13px;
+      }
+      .actions {
+        position: sticky;
+        bottom: 0;
+        background: #fff;
+        padding-top: 10px;
+        border-top: 1px solid #e8eaed;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      button {
+        font-size: 13px;
+        padding: 7px 14px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #1a73e8;
+        color: #fff;
+        border: none;
+        border-radius: 4px;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
+      #status {
+        margin-left: auto;
+        font-size: 12px;
+        color: #5f6368;
+      }
+      .ai-note {
+        font-size: 11px;
+        color: #5f6368;
+        margin: 4px 0 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="aiBtn" disabled title="ロードマップで実装予定">
+      AI で自動入力（近日公開）
+    </button>
+    <p class="ai-note">
+      設計資料を Gemini に分析させてフォームを自動入力する機能は今後追加予定です。
+    </p>
+
+    <form id="form"></form>
+
+    <div class="actions">
+      <button type="button" class="primary" id="submit" onclick="submit()">
+        ドキュメントに反映
+      </button>
+      <span id="status"></span>
+    </div>
+
+    <script>
+      var schema = { fields: {} };
+
+      function init() {
+        google.script.run
+          .withSuccessHandler(onSchema)
+          .withFailureHandler(onError)
+          .getSchemaForForm();
+      }
+
+      function onSchema(s) {
+        schema = s || { fields: {} };
+        var form = document.getElementById('form');
+        form.innerHTML = '';
+        Object.keys(schema.fields).forEach(function (name) {
+          form.appendChild(renderField(name, schema.fields[name]));
+        });
+      }
+
+      function renderField(name, field) {
+        var div = document.createElement('div');
+        div.className = 'field';
+
+        var label = document.createElement('label');
+        label.textContent = name;
+        label.setAttribute('for', 'f_' + name);
+        div.appendChild(label);
+
+        if (field.description) {
+          var desc = document.createElement('div');
+          desc.className = 'desc';
+          desc.textContent = field.description;
+          div.appendChild(desc);
+        }
+
+        var input;
+        if (field.type === 'selection') {
+          input = document.createElement('select');
+          var empty = document.createElement('option');
+          empty.value = '';
+          empty.textContent = '（未選択）';
+          input.appendChild(empty);
+          (field.options || []).forEach(function (opt) {
+            var o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.value + '（' + (opt.selected || '') + '）';
+            input.appendChild(o);
+          });
+        } else {
+          input = document.createElement('input');
+          input.type = 'text';
+        }
+        input.id = 'f_' + name;
+        input.setAttribute('data-name', name);
+        div.appendChild(input);
+        return div;
+      }
+
+      function collectValues() {
+        var values = {};
+        var inputs = document.querySelectorAll('[data-name]');
+        for (var i = 0; i < inputs.length; i++) {
+          var el = inputs[i];
+          values[el.getAttribute('data-name')] = el.value;
+        }
+        return values;
+      }
+
+      function submit() {
+        setBusy(true, '反映中...');
+        google.script.run
+          .withSuccessHandler(onFilled)
+          .withFailureHandler(onError)
+          .fillDocument(collectValues());
+      }
+
+      function onFilled(result) {
+        setBusy(false, '');
+        var msg = result.filled + ' 件を反映しました。';
+        if (result.skipped && result.skipped.length) {
+          msg += '（未入力などでスキップ: ' + result.skipped.join(', ') + '）';
+        }
+        setStatus(msg);
+        google.script.host.close();
+      }
+
+      function setBusy(busy, msg) {
+        document.getElementById('submit').disabled = busy;
+        if (msg !== undefined) setStatus(msg);
+      }
+
+      function setStatus(msg) {
+        document.getElementById('status').textContent = msg;
+      }
+
+      function onError(err) {
+        setBusy(false);
+        setStatus('エラー: ' + (err && err.message ? err.message : err));
+      }
+
+      init();
+    </script>
+  </body>
+</html>
