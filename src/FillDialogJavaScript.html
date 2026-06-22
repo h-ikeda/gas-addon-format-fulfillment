@@ -1,0 +1,121 @@
+<script>
+  // ダイアログを開いたら、サーバからスキーマを取得してフォームを描画する。
+  window.addEventListener('load', function() {
+    google.script.run
+      .withSuccessHandler(renderFields)
+      .withFailureHandler(function(err) {
+        showStatus('スキーマの読み込みに失敗しました: ' + err.message, true);
+      })
+      .getSchemaForFilling();
+  });
+
+  // スキーマのフィールド配列からフォーム要素を組み立てる。
+  //   string    … テキスト入力
+  //   selection … プルダウン（先頭に「（未選択）」を置く）
+  // 入力要素には data-field 属性でフィールド名を持たせ、収集時に対応づける。
+  function renderFields(schema) {
+    var container = document.getElementById('fields');
+    container.innerHTML = '';
+    var fields = (schema && schema.fields) || [];
+
+    document.getElementById('empty').style.display = fields.length === 0 ? 'block' : 'none';
+    document.getElementById('submitBtn').disabled = fields.length === 0;
+
+    for (var i = 0; i < fields.length; i++) {
+      container.appendChild(buildFieldElement(fields[i]));
+    }
+  }
+
+  // 1フィールド分の DOM（ラベル＋入力要素）を組み立てて返す。
+  function buildFieldElement(field) {
+    var wrap = document.createElement('div');
+    wrap.className = 'field';
+
+    var label = document.createElement('label');
+    label.textContent = field.name;
+    wrap.appendChild(label);
+
+    if (field.description) {
+      var desc = document.createElement('span');
+      desc.className = 'desc';
+      desc.textContent = field.description;
+      wrap.appendChild(desc);
+    }
+
+    if (field.type === 'selection') {
+      var select = document.createElement('select');
+      select.setAttribute('data-field', field.name);
+      var blank = document.createElement('option');
+      blank.value = '';
+      blank.textContent = '（未選択）';
+      select.appendChild(blank);
+      var options = field.options || [];
+      for (var j = 0; j < options.length; j++) {
+        var opt = document.createElement('option');
+        opt.value = options[j].value;
+        opt.textContent = options[j].value;
+        select.appendChild(opt);
+      }
+      wrap.appendChild(select);
+    } else {
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.setAttribute('data-field', field.name);
+      wrap.appendChild(input);
+    }
+    return wrap;
+  }
+
+  // フォームの入力値を { フィールド名: 値 } の形で集める。
+  function collectValues() {
+    var values = {};
+    var inputs = document.querySelectorAll('[data-field]');
+    for (var i = 0; i < inputs.length; i++) {
+      values[inputs[i].getAttribute('data-field')] = inputs[i].value;
+    }
+    return values;
+  }
+
+  // フォームに値をセットする（自動入力やプリセットからの利用を想定）。
+  function applyValues(values) {
+    if (!values) {
+      return;
+    }
+    var inputs = document.querySelectorAll('[data-field]');
+    for (var i = 0; i < inputs.length; i++) {
+      var name = inputs[i].getAttribute('data-field');
+      if (name in values) {
+        inputs[i].value = values[name];
+      }
+    }
+  }
+
+  // 収集した値をサーバ（fillData）へ送り、ドキュメントへ反映する。
+  function submitFill() {
+    var submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    showStatus('反映中...', false);
+
+    google.script.run
+      .withSuccessHandler(function(msg) {
+        showStatus(msg, false);
+        setTimeout(function() { google.script.host.close(); }, 1200);
+      })
+      .withFailureHandler(function(err) {
+        showStatus('エラー: ' + err.message, true);
+        submitBtn.disabled = false;
+      })
+      .fillData(collectValues());
+  }
+
+  // 設計資料からの自動入力（Gemini 連携）は未実装。ロードマップ参照。
+  function autoFillFromDesign() {
+    showStatus('設計資料からの自動入力は準備中です（ROADMAP.md 参照）。現在は手動で入力してください。', true);
+  }
+
+  function showStatus(message, isError) {
+    var status = document.getElementById('status');
+    status.style.color = isError ? '#d93025' : '#188038';
+    status.innerText = message;
+  }
+</script>

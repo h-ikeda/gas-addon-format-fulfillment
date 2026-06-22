@@ -1,18 +1,19 @@
 {
   "name": "gas-addon-format-fulfillment",
-  "version": "0.1.0",
-  "description": "Google ドキュメントの名前付き範囲に、スキーマに沿ったデータを流し込むアドオン",
+  "version": "1.0.0",
   "private": true,
+  "description": "Google ドキュメントの名前付き範囲に、スキーマに沿ったデータを流し込む Docs アドオン",
   "scripts": {
-    "login": "clasp login",
-    "create": "clasp create --type docs --rootDir ./src",
-    "push": "clasp push",
-    "pull": "clasp pull",
-    "open": "clasp open",
-    "deploy": "clasp deploy"
+    "test": "jest"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": [
+      "<rootDir>/test/**/*.test.js"
+    ]
   },
   "devDependencies": {
-    "@google/clasp": "^2.4.2"
-  },
-  "license": "MIT"
+    "jest": "^29.7.0",
+    "jsdom": "^25.0.1"
+  }
 }

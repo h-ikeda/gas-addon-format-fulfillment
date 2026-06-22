@@ -1,0 +1,200 @@
+<script>
+  // ダイアログを開いたら、サーバから編集用スキーマ（名前付き範囲とのマージ済み）を取得して描画する。
+  window.addEventListener('load', function() {
+    google.script.run
+      .withSuccessHandler(renderSchema)
+      .withFailureHandler(function(err) {
+        showStatus('スキーマの読み込みに失敗しました: ' + err.message, true);
+      })
+      .getSchemaForEditing();
+  });
+
+  // スキーマのフィールド配列から設定 UI を組み立てる。
+  function renderSchema(schema) {
+    var container = document.getElementById('fields');
+    container.innerHTML = '';
+    var fields = (schema && schema.fields) || [];
+
+    document.getElementById('empty').style.display = fields.length === 0 ? 'block' : 'none';
+    document.getElementById('submitBtn').disabled = fields.length === 0;
+
+    for (var i = 0; i < fields.length; i++) {
+      container.appendChild(buildFieldElement(fields[i]));
+    }
+  }
+
+  // 1フィールド分の設定ブロックを組み立てる。
+  function buildFieldElement(field) {
+    var wrap = document.createElement('div');
+    wrap.className = 'field';
+    wrap.setAttribute('data-field', field.name);
+
+    var name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = field.name;
+    wrap.appendChild(name);
+
+    // タイプ選択
+    var typeRow = document.createElement('div');
+    typeRow.className = 'row';
+    var typeLabel = document.createElement('label');
+    typeLabel.textContent = 'タイプ';
+    typeRow.appendChild(typeLabel);
+    var typeSelect = document.createElement('select');
+    typeSelect.className = 'type-select';
+    [['string', '文字列'], ['selection', '選択']].forEach(function(pair) {
+      var o = document.createElement('option');
+      o.value = pair[0];
+      o.textContent = pair[1];
+      typeSelect.appendChild(o);
+    });
+    typeSelect.value = field.type === 'selection' ? 'selection' : 'string';
+    typeSelect.addEventListener('change', function() {
+      toggleOptions(wrap, typeSelect.value === 'selection');
+    });
+    typeRow.appendChild(typeSelect);
+    wrap.appendChild(typeRow);
+
+    // 説明
+    var descRow = document.createElement('div');
+    descRow.className = 'row';
+    var descLabel = document.createElement('label');
+    descLabel.textContent = '説明';
+    descRow.appendChild(descLabel);
+    var descInput = document.createElement('input');
+    descInput.type = 'text';
+    descInput.className = 'desc-input';
+    descInput.value = field.description || '';
+    descRow.appendChild(descInput);
+    wrap.appendChild(descRow);
+
+    // 選択肢エディタ
+    var options = document.createElement('div');
+    options.className = 'options';
+    var head = document.createElement('div');
+    head.className = 'options-head';
+    head.textContent = '選択肢';
+    options.appendChild(head);
+    var help = document.createElement('div');
+    help.className = 'opt-help';
+    help.textContent = '値=フォームでの選択肢／非選択時=未選択の表記／選択時=選択された表記（例: 値「無」非選択「◻無」選択「◼無」）';
+    options.appendChild(help);
+    var optList = document.createElement('div');
+    optList.className = 'option-list';
+    options.appendChild(optList);
+    var addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn btn-mini';
+    addBtn.textContent = '＋ 選択肢を追加';
+    addBtn.addEventListener('click', function() {
+      optList.appendChild(buildOptionRow({}));
+    });
+    options.appendChild(addBtn);
+    wrap.appendChild(options);
+
+    var existingOptions = field.options || [];
+    for (var i = 0; i < existingOptions.length; i++) {
+      optList.appendChild(buildOptionRow(existingOptions[i]));
+    }
+
+    toggleOptions(wrap, typeSelect.value === 'selection');
+    return wrap;
+  }
+
+  // 1つの選択肢入力行（値 / 非選択時 / 選択時 / 削除）を組み立てる。
+  function buildOptionRow(option) {
+    var row = document.createElement('div');
+    row.className = 'option-row';
+    row.appendChild(makeOptInput('opt-value', '値', option.value));
+    row.appendChild(makeOptInput('opt-off', '非選択時', option.off));
+    row.appendChild(makeOptInput('opt-on', '選択時', option.on));
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn btn-mini';
+    del.textContent = '×';
+    del.addEventListener('click', function() {
+      row.parentNode.removeChild(row);
+    });
+    row.appendChild(del);
+    return row;
+  }
+
+  function makeOptInput(className, placeholder, value) {
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = className;
+    input.placeholder = placeholder;
+    input.value = value == null ? '' : value;
+    return input;
+  }
+
+  // 選択肢エディタの表示／非表示を切り替える。
+  function toggleOptions(wrap, show) {
+    var options = wrap.querySelector('.options');
+    if (options) {
+      options.style.display = show ? 'block' : 'none';
+    }
+  }
+
+  // UI からスキーマ（{ version, fields: [...] }）を組み立てて返す。
+  function collectSchema() {
+    var fields = [];
+    var blocks = document.querySelectorAll('.field[data-field]');
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      var type = block.querySelector('.type-select').value;
+      var field = {
+        name: block.getAttribute('data-field'),
+        type: type,
+        description: block.querySelector('.desc-input').value
+      };
+      if (type === 'selection') {
+        field.options = collectOptions(block);
+      }
+      fields.push(field);
+    }
+    return { version: 1, fields: fields };
+  }
+
+  // 1フィールド内の選択肢行から options 配列を組み立てる。値が空の行は無視する。
+  function collectOptions(block) {
+    var options = [];
+    var rows = block.querySelectorAll('.option-row');
+    for (var i = 0; i < rows.length; i++) {
+      var value = rows[i].querySelector('.opt-value').value;
+      if (!value) {
+        continue;
+      }
+      options.push({
+        value: value,
+        off: rows[i].querySelector('.opt-off').value,
+        on: rows[i].querySelector('.opt-on').value
+      });
+    }
+    return options;
+  }
+
+  // 組み立てたスキーマをサーバ（saveSchema）へ送って保存する。
+  function submitSchema() {
+    var submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    showStatus('保存中...', false);
+
+    google.script.run
+      .withSuccessHandler(function(msg) {
+        showStatus(msg, false);
+        setTimeout(function() { google.script.host.close(); }, 1200);
+      })
+      .withFailureHandler(function(err) {
+        showStatus('エラー:\n' + err.message, true);
+        submitBtn.disabled = false;
+      })
+      .saveSchema(collectSchema());
+  }
+
+  function showStatus(message, isError) {
+    var status = document.getElementById('status');
+    status.style.color = isError ? '#d93025' : '#188038';
+    status.innerText = message;
+  }
+</script>
